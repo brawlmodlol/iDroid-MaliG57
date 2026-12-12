@@ -313,6 +313,10 @@ struct Client {
   std::condition_variable wakes_changed;  // guarded by Host::lock_: wakes, closed, or calls == 0
   // A second's command buffers, for the log: how many completed, and the GPU's time for them.
   uint64_t gpu_buffers = 0, gpu_ns = 0, gpu_longest_ns = 0, gpu_first_ns = 0, gpu_last_ns = 0;
+  // Wall-clock completion telemetry is independent of Vulkan timestamp support.
+  uint64_t activity_completed = 0, activity_posted = 0, activity_posted_bytes = 0;
+  uint64_t activity_gpu_samples = 0, activity_gpu_ns = 0;
+  std::chrono::steady_clock::time_point activity_since{};
   std::map<uint64_t, std::pair<uint64_t, uint64_t>> calls_noted;  // op << 32 | selector -> count, microseconds
   std::map<uint32_t, uint64_t> submits_noted;  // -v: a Submit's message type -> count
   std::chrono::steady_clock::time_point calls_since;
@@ -1944,6 +1948,22 @@ class Host {
     kinds_[obj_id] = memoryless ? static_cast<char>(toupper(kind)) : kind;
   }
 
+  void note_activity(Client& c) {
+    if (!g_verbose) return;
+    const auto now = std::chrono::steady_clock::now();
+    if (c.activity_since.time_since_epoch().count() == 0) c.activity_since = now;
+    ++c.activity_completed;
+    const double seconds = std::chrono::duration<double>(now - c.activity_since).count();
+    if (seconds < 1.0) return;
+    say("activity: %s: %llu command buffers completed in %.2f s; %llu posted (%llu KiB); Vulkan GPU timestamps: %llu samples, %.2f ms",
+        c.name.c_str(), (unsigned long long)c.activity_completed, seconds,
+        (unsigned long long)c.activity_posted, (unsigned long long)(c.activity_posted_bytes >> 10),
+        (unsigned long long)c.activity_gpu_samples, c.activity_gpu_ns / 1e6);
+    c.activity_since = now;
+    c.activity_completed = c.activity_posted = c.activity_posted_bytes = 0;
+    c.activity_gpu_samples = c.activity_gpu_ns = 0;
+  }
+
   bool note_completed(Client& c, Queue& q, volatile uint8_t* complete, uint64_t producer) {
     const uint64_t data = q.create.complete_data_size;
     if (!data || producer - q.last_producer > data) return false;  // (overrun: nothing to read whole)
@@ -1962,9 +1982,11 @@ class Host {
       if (words[0] == RGFX_EVT_CB_COMPLETE && words[1] >= sizeof(RgfxMsgHeader)) {
         RgfxMsgHeader h;
         memcpy(&h, const_cast<uint8_t*>(complete + RGFX_RING_HEADER_SIZE + at % data), sizeof h);
+        bool completed_buffer = false;
         if (h.seqno > q.completed) {
           q.completed = h.seqno;
           moved = true;
+          completed_buffer = true;
         }
         RgfxCbComplete done;
         if (g_verbose && words[1] >= sizeof done) {
@@ -1981,6 +2003,7 @@ class Host {
             if (posted_text_.size() > 4096) posted_text_.clear();
           }
         }
+        if (completed_buffer) note_activity(c);
       }
       at += words[1];
     }
@@ -2035,6 +2058,8 @@ class Host {
         const std::vector<uint8_t>& record = *rec_ptr;
         ++c.posted_buffers;
         c.posted_bytes += record.size();
+        ++c.activity_posted;
+        c.activity_posted_bytes += record.size();
         std::string text;  // --trace: its encoders, and each render pass's first colour and draws
         std::string kernel;  // the compute encoder's, as last set
         uint32_t pass_draws = 0;
@@ -2229,6 +2254,8 @@ class Host {
   // the GPU ran for them (as the device says: its clock's start and end of each).
   void note_gpu_time(Client& c, uint64_t start_ns, uint64_t end_ns) {
     if (!start_ns || end_ns < start_ns) return;
+    ++c.activity_gpu_samples;
+    c.activity_gpu_ns += end_ns - start_ns;
     if (!c.gpu_first_ns) c.gpu_first_ns = start_ns;
     ++c.gpu_buffers;
     c.gpu_ns += end_ns - start_ns;

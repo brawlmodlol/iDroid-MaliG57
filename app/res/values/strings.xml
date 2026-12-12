@@ -12,6 +12,18 @@
     <string name="back">Back</string>
     <string name="retry">Check again</string>
 
+    <string name="profile_title">Choose your device</string>
+    <string name="profile_body">Choose which Apple device and operating system iDroid should run. Each choice has its own firmware and data; you can switch devices later in Settings.</string>
+    <string name="profile_phone_detail">iPhone 14 · iOS 27.2.1 · A phone-sized iOS experience.</string>
+    <string name="profile_watch_detail">Apple Watch Series 9 · watchOS 27.2 · A compact watchOS experience with a watch case.</string>
+    <string name="profile_note">Only one device runs at a time. Switching devices does not delete the other device's firmware or data.</string>
+    <string name="settings_graphics">Graphics</string>
+    <string name="settings_graphics_diagnostics">GPU diagnostics</string>
+    <string name="settings_graphics_help">This report records which Vulkan driver initialized, whether the reduced-capability fallback was used, and recent GPU-host activity. GPU timestamps are shown only when the driver supplies valid timing data.</string>
+    <string name="settings_gpu_diagnostics">GPU diagnostics</string>
+    <string name="settings_gpu_copy">Copy diagnostic report</string>
+    <string name="settings_gpu_refresh">Refresh report</string>
+    <string name="settings_gpu_copied">Graphics report copied</string>
     <string name="welcome_title">Welcome to iDroid</string>
     <string name="welcome_body">iDroid runs the system of an iPhone, iOS, inside this app.\n\nBefore the first start the app checks this device, then downloads the iOS firmware from Apple\'s servers (about %1$s) and prepares it. The firmware is Apple\'s software: by downloading it you agree to use it under Apple\'s license.\n\nThis takes a while once. You can leave the app during the download.</string>
     <string name="welcome_start">Start</string>
@@ -41,7 +53,7 @@
     <string name="gpu_body">iOS draws with this device\'s GPU where it can. Without it, iOS draws on the processor: it works, but slowly.</string>
     <string name="gpu_checking">Checking the GPU…</string>
     <string name="gpu_ok">The GPU can draw for iOS.</string>
-    <string name="gpu_apps">The GPU can draw the faces and apps of the watch; the screen is put together on the processor.</string>
+    <string name="gpu_apps">The GPU can draw supported apps; the system compositor still draws on the processor.</string>
     <string name="gpu_no_host">This build of the app has no GPU support: iOS will draw on the processor.</string>
     <string name="gpu_refused">The GPU cannot draw for iOS: iOS will draw on the processor (slower).</string>
     <string name="gpu_detail_missing">The GPU probe detail was not recorded.</string>

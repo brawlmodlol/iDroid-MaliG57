@@ -37,7 +37,7 @@ import java.util.Locale;
  * like. MainActivity opens it while Setup.needed says so.
  */
 public final class SetupActivity extends Activity {
-    private enum Step { WELCOME, DEVICE, GPU, BACKGROUND, FIRMWARE, FIRST_BOOT }
+    private enum Step { WELCOME, PROFILE, DEVICE, GPU, BACKGROUND, FIRMWARE, FIRST_BOOT }
 
     private static final int WHITE = 0xFFF5F5F7, GREY = 0xFF8E8E93, GREEN = 0xFF3DDC84, AMBER = 0xFFFFB340,
             RED = 0xFFFF453A, CARD = 0xFF1C1C1E;
@@ -153,6 +153,7 @@ public final class SetupActivity extends Activity {
         next.setOnClickListener(v -> go(Step.values()[step.ordinal() + 1]));
         switch (step) {
             case WELCOME: welcome(); break;
+            case PROFILE: profile(); break;
             case DEVICE: device(); break;
             case GPU: gpu(); break;
             case BACKGROUND: background(); break;
@@ -168,6 +169,46 @@ public final class SetupActivity extends Activity {
         title.setText(words(getText(R.string.welcome_title)));
         text(body, getString(R.string.welcome_body, Setup.bytes(FirmwareDownload.total(this))), 16, WHITE);
         next.setText(R.string.welcome_start);
+    }
+
+    private void profile() {
+        title.setText(R.string.profile_title);
+        TextView intro = new TextView(this);
+        intro.setText(R.string.profile_body);
+        intro.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        intro.setTextColor(WHITE);
+        intro.setLineSpacing(0, 1.2f);
+        body.addView(intro, wrap(dp(12)));
+
+        for (Device d : Device.values()) {
+            boolean selected = d == Device.current(this);
+            Button choice = new Button(this);
+            choice.setAllCaps(false);
+            choice.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
+            choice.setText(d.name + " · " + d.system + " " + d.version + " (" + d.build + ")"
+                    + (selected ? "  ✓" : ""));
+            choice.setTextColor(selected ? Color.BLACK : GREEN);
+            choice.setBackgroundTintList(ColorStateList.valueOf(selected ? GREEN : CARD));
+            choice.setOnClickListener(v -> {
+                Device.select(this, d);
+                gpu = null;
+                gpuFor = null;
+                render();
+            });
+            body.addView(choice, wrap(dp(12)));
+            TextView detail = new TextView(this);
+            detail.setText(d == Device.PHONE ? R.string.profile_phone_detail : R.string.profile_watch_detail);
+            detail.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+            detail.setTextColor(GREY);
+            detail.setLineSpacing(0, 1.15f);
+            body.addView(detail, wrap(dp(4)));
+        }
+        TextView note = new TextView(this);
+        note.setText(R.string.profile_note);
+        note.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        note.setTextColor(GREY);
+        note.setLineSpacing(0, 1.15f);
+        body.addView(note, wrap(dp(20)));
     }
 
     private void device() {

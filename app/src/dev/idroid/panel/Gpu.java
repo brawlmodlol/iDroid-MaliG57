@@ -60,19 +60,29 @@ final class Gpu {
     static List<String> start(Context c, File home) {
         String libs = c.getApplicationInfo().nativeLibraryDir;
         File host = new File(libs, HOST);
-        if (!host.exists() || new File(home, "no-gpu").exists()) return Collections.emptyList();
         File dir = new File(home, "gpu"), log = new File(home, "gpu-host.log");
         new File(dir, "tmp").mkdirs();
+        beginSession(c, home);
+        if (!host.exists()) {
+            session(home, "CPU_FALLBACK reason=gpu_host_missing");
+            return Collections.emptyList();
+        }
+        if (new File(home, "no-gpu").exists()) {
+            session(home, "CPU_FALLBACK reason=no-gpu_marker");
+            return Collections.emptyList();
+        }
         try {
             if (!installBundle(c, Device.current(c) == Device.WATCH ? WATCH_BUNDLE : BUNDLE,
                     new File(home, "root/System/Library/Extensions/reims-graphics.bundle"))) {
-                return Collections.emptyList();  // a package without this device's bundle
+                session(home, "CPU_FALLBACK reason=device_graphics_bundle_missing");
+                return Collections.emptyList();
             }
             log.delete();
             boolean stuck = false;
             for (int pass = 0; pass < 2 && !stuck; pass++)
             for (String driver : drivers(c, home)) {
                 boolean small = pass == 1;
+                session(home, "ATTEMPT driver=" + driverLabel(driver) + " floor=" + (small ? "small" : "full"));
                 // The frames go to this app's window through the relay the package carries for a
                 // host of another user (the development boot's): for this one it only connects.
                 // For debugging, a file gpu-host.args beside the root, one argument a line: the
@@ -98,6 +108,9 @@ final class Gpu {
                 if (listens(p, log, from, SOCKET)) {
                     Log.i(TAG, "the GPU's host is up (" + driverLabel(driver)
                             + (small ? ", for the apps alone" : "") + ")");
+                    session(home, "ACTIVE driver=" + driverLabel(driver)
+                            + " mode=" + (small ? "apps-only" : "full")
+                            + " compositor=" + (small ? "CPU(backboardd)" : "not-forced-to-CPU"));
                     remember(c, home, driver);
                     List<String> o = options(c, home);
                     if (small) Collections.addAll(o, "--gpu-not", "backboardd");
@@ -105,14 +118,81 @@ final class Gpu {
                 }
                 boolean ended = end(p);
                 Log.w(TAG, "the GPU's host did not start with " + driverLabel(driver));
+                session(home, "REJECTED driver=" + driverLabel(driver) + " floor=" + (small ? "small" : "full")
+                        + " processEnded=" + ended + " details=see gpu-host.log");
                 // One that has not ended may still hold the socket: no other is tried.
                 if (!ended) { stuck = true; break; }
             }
             Log.w(TAG, "no GPU's host (files/gpu-host.log): drawing on the CPU");
+            session(home, "CPU_FALLBACK reason=no_driver_started");
         } catch (IOException | InterruptedException e) {
             Log.w(TAG, "no GPU's host: drawing on the CPU", e);
+            session(home, "CPU_FALLBACK reason=" + e.getClass().getSimpleName() + ":" + String.valueOf(e.getMessage()));
         }
         return Collections.emptyList();
+    }
+
+    private static void beginSession(Context c, File home) {
+        File report = new File(home, "gpu-session.log");
+        try {
+            new FileOutputStream(report, false).close();
+        } catch (IOException e) {
+            Log.w(TAG, "cannot reset GPU session report", e);
+        }
+        session(home, "SESSION started_ms=" + System.currentTimeMillis());
+        session(home, "DEVICE " + Device.current(c).name + " " + Device.current(c).system + " "
+                + Device.current(c).version + " model=" + Device.current(c).model);
+        session(home, "ANDROID " + android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL
+                + " release=" + android.os.Build.VERSION.RELEASE);
+    }
+
+    private static void session(File home, String line) {
+        try (OutputStream out = new FileOutputStream(new File(home, "gpu-session.log"), true)) {
+            out.write((System.currentTimeMillis() + " " + line + "\n").getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        } catch (IOException e) {
+            Log.w(TAG, "cannot write GPU session report", e);
+        }
+    }
+
+    /** A short status for the Settings list, derived from the most recent boot report. */
+    static String summary(Context c) {
+        String report = fileTail(new File(Kernel.home(c), "gpu-session.log"), 8192);
+        String[] lines = report.split("\\n");
+        for (int i = lines.length - 1; i >= 0; i--) {
+            String line = lines[i];
+            if (line.contains(" ACTIVE ") || line.contains(" CPU_FALLBACK "))
+                return line.substring(line.indexOf(' ') + 1).trim();
+        }
+        return "No GPU session recorded yet";
+    }
+
+    /** A bounded report suitable for Settings and copying; the full logs remain in Share logs. */
+    static String diagnostics(Context c) {
+        File home = Kernel.home(c);
+        StringBuilder s = new StringBuilder();
+        s.append("iDroid graphics diagnostics\n");
+        s.append("Device: ").append(Device.current(c).name).append(" / ").append(Device.current(c).system)
+                .append(" ").append(Device.current(c).version).append("\n");
+        s.append("Android: ").append(android.os.Build.MANUFACTURER).append(" ").append(android.os.Build.MODEL)
+                .append(" / ").append(android.os.Build.VERSION.RELEASE).append("\n\n");
+        s.append("=== GPU session ===\n").append(fileTail(new File(home, "gpu-session.log"), 8192));
+        s.append("\n=== GPU host (last 48 KiB) ===\n").append(fileTail(new File(home, "gpu-host.log"), 48 << 10));
+        s.append("\n=== GPU probe (last 12 KiB) ===\n").append(fileTail(new File(home, "gpu-probe.log"), 12 << 10));
+        return s.toString();
+    }
+
+    private static String fileTail(File file, int maxBytes) {
+        if (!file.isFile()) return "(not recorded)\n";
+        try (RandomAccessFile r = new RandomAccessFile(file, "r")) {
+            long from = Math.max(0, r.length() - maxBytes);
+            r.seek(from);
+            if (from > 0) while (r.getFilePointer() < r.length() && r.read() != '\n') { }
+            byte[] bytes = new byte[(int) (r.length() - r.getFilePointer())];
+            r.readFully(bytes);
+            return new String(bytes, java.nio.charset.StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            return "(cannot read: " + e.getMessage() + ")\n";
+        }
     }
 
     /** APPS: for the apps alone, the window server compositing on the CPU (the second pass of `start`). */
