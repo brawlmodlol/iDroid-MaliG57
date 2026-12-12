@@ -303,7 +303,10 @@ public final class SettingsActivity extends Activity {
             prefs.edit().putInt(zoom ? PhoneDisplay.WIDTH : PhoneDisplay.SCALE, choices[which]).apply();
             hint = getString(R.string.phone_next_boot);
             render();
-        });\n    }\n\n    private void graphics() {
+        });
+    }
+
+    private void graphics() {
         title.setText(R.string.settings_graphics_diagnostics);
         paragraph(getString(R.string.settings_graphics_help));
 

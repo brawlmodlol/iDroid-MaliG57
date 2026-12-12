@@ -113,6 +113,7 @@ final class Gpu {
                     session(home, "CPU_FALLBACK reason=device_graphics_bundle_missing");
                     return Collections.emptyList();
                 }
+            }
             log.delete();
             boolean stuck = false;
             for (int pass = 0; pass < 2 && !stuck; pass++)
