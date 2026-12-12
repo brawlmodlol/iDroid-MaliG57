@@ -114,7 +114,6 @@ final class Gpu {
                     return Collections.emptyList();
                 }
             }
-            }
             log.delete();
             boolean stuck = false;
             for (int pass = 0; pass < 2 && !stuck; pass++)
