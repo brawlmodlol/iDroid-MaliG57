@@ -3,6 +3,7 @@
 package dev.idroid.panel;
 
 import android.app.Activity;
+
 import android.graphics.Typeface;
 import android.os.Build;
 import android.os.Bundle;
@@ -26,7 +27,7 @@ import java.io.InputStream;
  * own (AndroidManifest.xml), so that opening it leaves iOS's where it is.
  */
 public final class SettingsActivity extends Activity {
-    private enum Page { MAIN, ABOUT, LICENSES, TEXT }
+    private enum Page { MAIN, GRAPHICS, ABOUT, LICENSES, TEXT }
 
     private Ui ui;
     private int WHITE, GREY, GREEN, RED;  // the palette (Ui), under the names the code reads
@@ -148,6 +149,7 @@ public final class SettingsActivity extends Activity {
         updateDetail = logsDetail = null;
         switch (page) {
             case MAIN: main(); break;
+            case GRAPHICS: graphics(); break;
             case ABOUT: about(); break;
             case LICENSES: licenses(); break;
             case TEXT: text(); break;
@@ -235,6 +237,8 @@ public final class SettingsActivity extends Activity {
             });
             row(guest, getString(R.string.clip_title), getString(R.string.clip_detail), v -> GuestClipboard.menu(this));
         }
+        g = group(getString(R.string.settings_graphics));
+        row(g, getString(R.string.settings_gpu_diagnostics), Gpu.summary(this), v -> go(Page.GRAPHICS));
         g = group(null);
         row(g, getString(R.string.settings_feedback), getString(R.string.settings_feedback_detail), v -> feedback());
         logsDetail = row(g, getString(R.string.settings_logs), getString(R.string.settings_logs_detail), v -> shareLogs());
@@ -299,7 +303,28 @@ public final class SettingsActivity extends Activity {
             prefs.edit().putInt(zoom ? PhoneDisplay.WIDTH : PhoneDisplay.SCALE, choices[which]).apply();
             hint = getString(R.string.phone_next_boot);
             render();
+        });\n    }\n\n    private void graphics() {
+        title.setText(R.string.settings_graphics_diagnostics);
+        paragraph(getString(R.string.settings_graphics_help));
+
+        TextView report = label(body, Gpu.diagnostics(this), 12, WHITE);
+        report.setTypeface(Typeface.MONOSPACE);
+        report.setTextIsSelectable(true);
+
+        LinearLayout actions = group(null);
+        row(actions, getString(R.string.settings_gpu_copy), null, v -> {
+            android.content.ClipboardManager clipboard =
+                    getSystemService(android.content.ClipboardManager.class);
+            clipboard.setPrimaryClip(android.content.ClipData.newPlainText(
+                    getString(R.string.settings_graphics_diagnostics),
+                    Gpu.diagnostics(this)));
+            android.widget.Toast.makeText(this, R.string.settings_gpu_copied,
+                    android.widget.Toast.LENGTH_SHORT).show();
         });
+        row(actions, getString(R.string.settings_gpu_refresh), null,
+                v -> go(Page.GRAPHICS));
+        row(actions, getString(R.string.settings_logs),
+                getString(R.string.settings_logs_detail), v -> shareLogs());
     }
 
     private void about() {
@@ -465,6 +490,7 @@ public final class SettingsActivity extends Activity {
                 .append(cpu.emulated == null ? "" : ", in software: " + cpu.emulated).append('\n');
         s.append("- Setup: ").append(Setup.needed(c) ? "not done" : "done")
                 .append(", firmware ").append(Kernel.hasFirmware(c) ? "installed" : "not installed").append('\n');
+        s.append("- GPU session: ").append(Gpu.summary(c)).append('\n');
         return s.toString();
     }
 

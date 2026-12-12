@@ -263,6 +263,11 @@ jobs:
           fi
 
       - name: APK
+        env:
+          # This fork does not have a reachable upstream v* tag. Give test APKs an
+          # explicit version name so build-apk.sh does not emit its no-git-tag warning,
+          # which the workflow currently treats as an error even though the APK was built.
+          VERSION_NAME: 0.5-panvk-${{ github.run_number }}
         run: |
           scripts/build-apk.sh | tee build/apk.log
           # Every part is in it: build-apk.sh only warns about a missing one.
