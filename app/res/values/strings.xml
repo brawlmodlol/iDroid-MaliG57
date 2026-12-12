@@ -16,7 +16,7 @@
     <string name="profile_body">Choose which Apple device and operating system iDroid should run. Each choice has its own firmware and data; you can switch devices later in Settings.</string>
     <string name="profile_phone_detail">iPhone 14 · iOS 27.2.1 · A phone-sized iOS experience.</string>
     <string name="profile_watch_detail">Apple Watch Series 9 · watchOS 27.2 · A compact watchOS experience with a watch case.</string>
-    <string name="profile_note">Only one device runs at a time. Switching devices does not delete the other device's firmware or data.</string>
+    <string name="profile_note">Only one device runs at a time. Switching devices does not delete the other device\'s firmware or data.</string>
     <string name="settings_graphics">Graphics</string>
     <string name="settings_graphics_diagnostics">GPU diagnostics</string>
     <string name="settings_graphics_help">This report records which Vulkan driver initialized, whether the reduced-capability fallback was used, and recent GPU-host activity. GPU timestamps are shown only when the driver supplies valid timing data.</string>
