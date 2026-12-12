@@ -57,6 +57,49 @@ final class LogShare {
         return zip;
     }
 
+    /**
+     * Clears iDroid's saved logs, its saved log archives, and iOS crash reports.
+     * The live GPU host log is truncated in place because its writer uses append mode.
+     */
+    static void clearLogs(Context c) throws IOException {
+        File home = Kernel.home(c);
+
+        for (String name : LOGS) {
+            File file = new File(home, name);
+            if (!file.isFile()) continue;
+
+            if ("gpu-host.log".equals(name)) {
+                try (RandomAccessFile r = new RandomAccessFile(file, "rw")) {
+                    r.setLength(0);
+                }
+            } else if (!file.delete() && file.exists()) {
+                throw new IOException("Cannot delete " + file.getName());
+            }
+        }
+
+        for (String path : CRASH_DIRS) {
+            File dir = new File(home, path);
+            File[] reports = dir.listFiles(File::isFile);
+            if (reports == null) continue;
+
+            for (File report : reports) {
+                if (!report.delete() && report.exists()) {
+                    throw new IOException("Cannot delete " + report.getName());
+                }
+            }
+        }
+
+        File archiveDir = LogProvider.dir(c);
+        File[] archives = archiveDir.listFiles(File::isFile);
+        if (archives != null) {
+            for (File archive : archives) {
+                if (!archive.delete() && archive.exists()) {
+                    throw new IOException("Cannot delete " + archive.getName());
+                }
+            }
+        }
+    }
+
     static void shareSummary(Activity a, String text) {
         Intent send = new Intent(Intent.ACTION_SEND).setType("text/plain")
                 .putExtra(Intent.EXTRA_TEXT, text);

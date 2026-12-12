@@ -328,6 +328,29 @@ public final class SettingsActivity extends Activity {
                 v -> go(Page.GRAPHICS));
         row(actions, getString(R.string.settings_logs),
                 getString(R.string.settings_logs_detail), v -> shareLogs());
+        row(actions, "Clear all logs",
+                "Remove saved iDroid logs and crash reports", v -> clearAllLogs());
+    }
+
+    private void clearAllLogs() {
+        new android.app.AlertDialog.Builder(this)
+                .setTitle("Clear all logs?")
+                .setMessage("Delete saved iDroid logs, log archives and iOS crash reports? The current iOS kernel's open log will not be visible again until the next boot. Android's shared system logcat will not be cleared.")
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton("Clear logs", (dialog, which) -> {
+                    try {
+                        LogShare.clearLogs(this);
+                        android.widget.Toast.makeText(this,
+                                "iDroid logs cleared",
+                                android.widget.Toast.LENGTH_SHORT).show();
+                        go(Page.GRAPHICS);
+                    } catch (IOException e) {
+                        android.widget.Toast.makeText(this,
+                                "Could not clear logs: " + e.getMessage(),
+                                android.widget.Toast.LENGTH_LONG).show();
+                    }
+                })
+                .show();
     }
 
     private void about() {
