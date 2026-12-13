@@ -128,8 +128,9 @@ final class Gpu {
                 List<String> cmd = new ArrayList<>();
                 cmd.add(host.getPath());
                 cmd.addAll(driver(c, driver));
+                // Host profiling is opt-in: add -v or --trace in gpu-host.args when needed.
                 List<String> flags = Kernel.lines(new File(home, "gpu-host.args"));
-                if (flags.isEmpty()) cmd.add("-v"); else cmd.addAll(flags);
+                cmd.addAll(flags);
                 // The pictures are the guest's panel (--mode): the app lays the panel out by
                 // them, and the identity says what the guest was told to draw. A watch's stay the
                 // iPhone's, as its case is sized from the watch's own (PanelView, WatchCase).
