@@ -432,6 +432,7 @@ struct Client {
   std::chrono::steady_clock::time_point activity_since{};
   std::map<uint64_t, std::pair<uint64_t, uint64_t>> calls_noted;  // op << 32 | selector -> count, microseconds
   std::map<uint32_t, uint64_t> submits_noted;  // -v: a Submit's message type -> count
+  std::map<uint32_t, std::pair<uint64_t, uint64_t>> submits_wait_us;  // ring/reply wait by type
   uint64_t refusal_cache_hits = 0;             // -v: cached pipeline refusals answered without posting
   std::chrono::steady_clock::time_point calls_since;
   // And what was in the command buffers it posted meanwhile: encoders by kind, draws, bytes.
@@ -1020,7 +1021,8 @@ class Host {
   // posted all the same).
   template <typename Gone>
   int32_t post(std::vector<uint8_t> message, uint32_t reply_type, std::vector<uint8_t>* reply,
-               uint64_t* out_seqno, Gone gone) {
+               uint64_t* out_seqno, Gone gone,
+               std::pair<uint64_t, uint64_t>* wait_us = nullptr) {
     const uint64_t data = RGFX_CONTROL_RING_DATA_SIZE;
     uint64_t seqno;
     {
@@ -1033,11 +1035,17 @@ class Host {
       const uint64_t left = data - produced_ % data;
       const uint64_t pad = left < message.size() ? left : 0;
       // Room for it: the host takes the ring as it is rung.
+      const auto ring_wait_started = wait_us ? std::chrono::steady_clock::now()
+                                             : std::chrono::steady_clock::time_point{};
       for (int spins = 0; data - (produced_ - load64(ring0_submit() + kConsumer)) < pad + message.size();
            spins++) {
         if (load32(ring0_submit() + kConsumerIdle) == 1) write_reg(RGFX_REG_DOORBELL, RGFX_CONTROL_RING_ID);
         std::this_thread::sleep_for(std::chrono::microseconds(spins < 100 ? 50 : 1000));
       }
+      if (wait_us)
+        wait_us->first += std::chrono::duration_cast<std::chrono::microseconds>(
+                              std::chrono::steady_clock::now() - ring_wait_started)
+                              .count();
       if (pad) {
         uint32_t words[2] = {RGFX_MSG_PAD, static_cast<uint32_t>(pad)};
         memcpy(const_cast<uint8_t*>(ring0_submit() + RGFX_RING_HEADER_SIZE + produced_ % data), words,
@@ -1057,6 +1065,8 @@ class Host {
     }
     if (out_seqno) *out_seqno = seqno;
     if (reply_type == 0) return kIOReturnSuccess;
+    const auto reply_wait_started = wait_us ? std::chrono::steady_clock::now()
+                                            : std::chrono::steady_clock::time_point{};
     std::unique_lock<std::mutex> hold(lock_);
     int32_t r = kIOReturnSuccess;
     while (!waiters_[seqno].done) {
@@ -1072,6 +1082,10 @@ class Host {
     }
     if (r == kIOReturnSuccess && reply) *reply = std::move(waiters_[seqno].reply);
     waiters_.erase(seqno);
+    if (wait_us)
+      wait_us->second += std::chrono::duration_cast<std::chrono::microseconds>(
+                             std::chrono::steady_clock::now() - reply_wait_started)
+                             .count();
     return r;
   }
   int32_t post(std::vector<uint8_t> message, uint32_t reply_type = 0, std::vector<uint8_t>* reply = nullptr) {
@@ -1397,9 +1411,18 @@ class Host {
       all += text;
       count += v.first, sum += v.second;
     }
-    if (!c.submits_noted.empty()) all += "; submits by type";
-    for (const auto& [type, n] : c.submits_noted) all += " " + std::to_string(type) + ":" + std::to_string(n);
+    if (!c.submits_noted.empty()) all += "; submits by type (ring/reply ms)";
+    for (const auto& [type, n] : c.submits_noted) {
+      const auto waits = c.submits_wait_us.find(type);
+      const uint64_t ring_us = waits == c.submits_wait_us.end() ? 0 : waits->second.first;
+      const uint64_t reply_us = waits == c.submits_wait_us.end() ? 0 : waits->second.second;
+      char item[112];
+      snprintf(item, sizeof item, " %u:%llu(R%.1f/A%.1fms)", type, (unsigned long long)n,
+               ring_us / 1e3, reply_us / 1e3);
+      all += item;
+    }
     c.submits_noted.clear();
+    c.submits_wait_us.clear();
     if (c.refusal_cache_hits) {
       all += "; refusal cache hits " + std::to_string(c.refusal_cache_hits);
       c.refusal_cache_hits = 0;
@@ -1735,7 +1758,15 @@ class Host {
         std::vector<uint8_t> message(struct_in, struct_in + size);
         if (type == RGFX_CMD_TEXTURE_FROM_IOSURFACE && size >= sizeof(RgfxTextureFromIOSurface))
           prepare_surface_texture(c, message);
-        int32_t r = post(std::move(message), reply_type, &reply, &seqno, gone);
+        std::pair<uint64_t, uint64_t> wait_us{};
+        int32_t r = post(std::move(message), reply_type, &reply, &seqno, gone,
+                         g_verbose ? &wait_us : nullptr);
+        if (g_verbose) {
+          std::lock_guard<std::mutex> hold(lock_);
+          auto& waits = c.submits_wait_us[type];
+          waits.first += wait_us.first;
+          waits.second += wait_us.second;
+        }
         bool closed_since;
         {
           std::lock_guard<std::mutex> hold(lock_);
